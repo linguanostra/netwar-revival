@@ -23,7 +23,7 @@ if (-not $SkipShim) {
     if ($mingw) {
         Push-Location (Join-Path $RootDir "shim")
         try {
-            & $mingw.Source -O2 -Wall -Wextra -Werror -shared -Wl,--enable-stdcall-fixup -o wsock32.dll wsock32_proxy.c wsock32.def -lws2_32 -luser32
+            & $mingw.Source -O2 -Wall -Wextra -Werror -shared "-Wl,--enable-stdcall-fixup" -o wsock32.dll wsock32_proxy.c wsock32.def -lws2_32 -luser32
             if ($LASTEXITCODE -ne 0) {
                 throw "Failed to compile shim/wsock32.dll"
             }
