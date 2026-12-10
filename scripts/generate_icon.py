@@ -171,7 +171,30 @@ def build_icns(out_icns: Path) -> None:
         )
 
 
+def build_ico(out_ico: Path) -> None:
+    """Write a multi-resolution Vista+ PNG-in-ICO file for Windows."""
+    out_ico.parent.mkdir(parents=True, exist_ok=True)
+    sizes = (16, 32, 48, 64, 128, 256)
+    frames = [(sz, _encode_png(sz, sz, render_icon_rgba(sz))) for sz in sizes]
+
+    header = struct.pack("<HHH", 0, 1, len(frames))
+    offset = 6 + 16 * len(frames)
+    entries = bytearray()
+    payload = bytearray()
+
+    for sz, png_bytes in frames:
+        dim = 0 if sz == 256 else sz
+        entries.extend(struct.pack("<BBBBHHII", dim, dim, 0, 0, 1, 32, len(png_bytes), offset))
+        payload.extend(png_bytes)
+        offset += len(png_bytes)
+
+    out_ico.write_bytes(header + bytes(entries) + bytes(payload))
+
+
 if __name__ == "__main__":
     dest = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("AppIcon.icns")
-    build_icns(dest)
+    if dest.suffix.lower() == ".ico":
+        build_ico(dest)
+    else:
+        build_icns(dest)
     print(f"Generated {dest} ({dest.stat().st_size} bytes)")

@@ -27,6 +27,8 @@ RUNNER_DIR = Path(__file__).resolve().parent
 
 def resolve_resources_root() -> Path:
     """Return the root directory containing server/, shim/, runner/, ddraw/, and optional wine/."""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS)
     if (RUNNER_DIR.parent / "server").is_dir():
         return RUNNER_DIR.parent
     return RUNNER_DIR.parent

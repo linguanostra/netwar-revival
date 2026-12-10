@@ -1,0 +1,105 @@
+name: Build Windows App
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (without leading v)"
+        required: false
+        default: "1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run unit & protocol tests
+        run: |
+          python server/test_protocol.py
+          python server/test_phase0.py
+          python runner/test_extractor.py
+          python runner/test_launcher_config.py
+
+      - name: Set up 32-bit MinGW-w64 (MSYS2)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW32
+          update: false
+          install: >-
+            mingw-w64-i686-gcc
+            make
+
+      - name: Compile 32-bit wsock32.dll redirect shim
+        shell: msys2 {0}
+        run: |
+          make -C shim CROSS_CC=gcc
+          test -f shim/wsock32.dll
+
+      - name: Install PyInstaller
+        run: |
+          python -m pip install --upgrade pip pyinstaller
+
+      - name: Determine release version
+        id: version
+        run: |
+          if ("${{ github.ref }}".StartsWith("refs/tags/v")) {
+            $ver = "${{ github.ref_name }}".TrimStart("v")
+          } elseif ("${{ inputs.version }}") {
+            $ver = "${{ inputs.version }}"
+          } else {
+            $ver = "1.0.0"
+          }
+          "VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build Windows portable bundle
+        run: |
+          pwsh -File scripts/build_windows_app.ps1 -Version "$env:VERSION" -SkipShim
+
+      - name: Verify built Windows bundle contents
+        run: |
+          $root = "build/pyinstaller_dist/netWAR"
+          foreach ($rel in @(
+            "netWAR.exe",
+            "_internal/shim/wsock32.dll",
+            "_internal/ddraw/ddraw.dll",
+            "_internal/ddraw/ddraw.ini"
+          )) {
+            $p = Join-Path $root $rel
+            if (-not (Test-Path $p)) {
+              throw "Missing expected bundle file: $p"
+            }
+          }
+          Get-ChildItem dist/netWAR-*.zip*
+
+      - name: Upload Windows build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: netWAR-windows
+          path: |
+            dist/netWAR-*.zip
+            dist/netWAR-*.zip.sha256
+
+      - name: Attach Windows bundle to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/netWAR-*.zip
+            dist/netWAR-*.zip.sha256
