@@ -1,0 +1,26 @@
+# Build & packaging outputs
+build/
+dist/
+*.app/
+
+# User-supplied copyrighted game files (never commit)
+*.iso
+*.ISO
+*.exe
+*.EXE
+*.dll
+*.DLL
+*.cfg
+*.log
+*.ini
+!ddraw/ddraw.ini
+game_data/
+users.json
+launcher_config.json
+*.jsonl
+
+# Python / OS artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store
