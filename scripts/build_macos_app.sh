@@ -95,7 +95,7 @@ cat > "$APP_DIR/Contents/Info.plist" << 'EOF'
 </plist>
 EOF
 
-cat > "$APP_DIR/Contents/MacOS/netwar-launcher" << 'EOF'
+cat > "$APP_DIR/Contents/Resources/netwar-launcher.sh" << 'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -135,6 +135,62 @@ else
     exit 1
 fi
 EOF
+chmod +x "$APP_DIR/Contents/Resources/netwar-launcher.sh"
+
+LAUNCHER_SRC="$(mktemp "${TMPDIR:-/tmp}/netwar-launcher.XXXXXX.c")"
+cat > "$LAUNCHER_SRC" << 'EOF'
+#include <libgen.h>
+#include <limits.h>
+#include <mach-o/dyld.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+int main(int argc, char *argv[]) {
+    uint32_t size = 0;
+    _NSGetExecutablePath(NULL, &size);
+    char *raw_path = (char *)malloc(size ? size : 1);
+    if (!raw_path || _NSGetExecutablePath(raw_path, &size) != 0) {
+        fprintf(stderr, "Failed to resolve executable path\n");
+        free(raw_path);
+        return 1;
+    }
+
+    char resolved[PATH_MAX];
+    if (!realpath(raw_path, resolved)) {
+        fprintf(stderr, "Failed to resolve realpath\n");
+        free(raw_path);
+        return 1;
+    }
+    free(raw_path);
+
+    char *dir = dirname(resolved);
+    char script_path[PATH_MAX];
+    int n = snprintf(script_path, sizeof(script_path), "%s/../Resources/netwar-launcher.sh", dir);
+    if (n < 0 || (size_t)n >= sizeof(script_path)) {
+        fprintf(stderr, "Script path too long\n");
+        return 1;
+    }
+
+    char **new_argv = (char **)calloc((size_t)argc + 2, sizeof(char *));
+    if (!new_argv) {
+        return 1;
+    }
+    new_argv[0] = "/bin/bash";
+    new_argv[1] = script_path;
+    for (int i = 1; i < argc; i++) {
+        new_argv[i + 1] = argv[i];
+    }
+    new_argv[argc + 1] = NULL;
+
+    execv("/bin/bash", new_argv);
+    perror("execv");
+    free(new_argv);
+    return 1;
+}
+EOF
+clang -arch arm64 -arch x86_64 -mmacosx-version-min=12.0 -O2 "$LAUNCHER_SRC" -o "$APP_DIR/Contents/MacOS/netwar-launcher"
+rm -f "$LAUNCHER_SRC"
 chmod +x "$APP_DIR/Contents/MacOS/netwar-launcher"
 
 cp "$ROOT_DIR"/server/*.py "$APP_DIR/Contents/Resources/server/"
@@ -147,7 +203,8 @@ echo "==> [4/5] Extracting cnc-ddraw and Wine WoW64 into bundle..."
 unzip -qo "$DDRAW_ZIP" "ddraw.dll" -d "$APP_DIR/Contents/Resources/ddraw"
 tar -xf "$WINE_TAR" -C "$APP_DIR/Contents/Resources/wine"
 
-echo "==> [5/5] Clearing quarantine flags..."
+echo "==> [5/5] Cleaning bundle metadata and quarantine flags..."
+find "$APP_DIR" \( -name ".DS_Store" -o -name "__pycache__" \) -prune -exec rm -rf {} +
 xattr -dr com.apple.quarantine "$APP_DIR" 2>/dev/null || true
 
 echo "Done! Built self-contained app at: $APP_DIR"
